@@ -5,8 +5,16 @@ import prisma from "../config/prisma.js";
 
 const httpServer = createServer(app);
 
+// Configuración avanzada de CORS para que Vercel y tu celular se conecten sin bloqueos
 const io = new Server(httpServer, {
-  cors: { origin: "*" },
+  cors: { 
+    origin: [
+      "https://banorank.vercel.app", 
+      "http://localhost:5173" // Para que puedas seguir probando en tu PC local
+    ],
+    methods: ["GET", "POST"],
+    credentials: true
+  },
 });
 
 let onlineUsers = new Map();
