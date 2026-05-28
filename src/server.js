@@ -48,7 +48,22 @@ async function sendUpdatedRanking() {
 }
 
 io.on("connection", async (socket) => {
-  console.log("Usuario conectado:", socket.id);
+  // 🔐 Extraemos el nombre directamente desde la autenticación del socket inicial (Handshake)
+  const username = socket.handshake.auth?.username;
+  
+  console.log(`Usuario conectado: ${socket.id} (${username || "Sin Nombre"})`);
+
+  // Si viene con un nombre de usuario válido, lo registramos de inmediato sin esperar el "join"
+  if (username) {
+    onlineUsers.set(socket.id, {
+      username,
+      color: getRandomColor(),
+    });
+    
+    // Forzar emisión inmediata a todos los conectados
+    io.emit("users_online", onlineUsers.size);
+    io.emit("users_list", Array.from(onlineUsers.values()));
+  }
 
   // 1. Carga inicial de baños
   try {
@@ -89,36 +104,33 @@ io.on("connection", async (socket) => {
     console.log("Error cargando historial de chat:", err.message);
   }
 
-  // 👤 Registro al entrar (CORREGIDO: Sincronización en tiempo real)
-  socket.on("join", (username) => {
-    if (!username) return;
+  // 👤 Registro al entrar (Respaldo por si el frontend antiguo insiste con el evento)
+  socket.on("join", (explicitUsername) => {
+    const activeName = explicitUsername || username;
+    if (!activeName) return;
 
-    // Guardar usuario con su color asignado
-    onlineUsers.set(socket.id, {
-      username,
-      color: getRandomColor(),
-    });
-
-    // Forzar emisión inmediata a todos los conectados
-    const totalOnline = onlineUsers.size;
-    const listaUsuarios = Array.from(onlineUsers.values());
-
-    io.emit("users_online", totalOnline);
-    io.emit("users_list", listaUsuarios);
+    if (!onlineUsers.has(socket.id)) {
+      onlineUsers.set(socket.id, {
+        username: activeName,
+        color: getRandomColor(),
+      });
+      io.emit("users_online", onlineUsers.size);
+      io.emit("users_list", Array.from(onlineUsers.values()));
+    }
   });
 
   // 💬 Chat global en tiempo real (Persistente)
   socket.on("send_message", async (data) => {
     try {
       const userSession = onlineUsers.get(socket.id);
-      const username = userSession?.username || "Anónimo";
+      const usernameActual = userSession?.username || "Anónimo";
       const userColor = userSession?.color || "#EA580C";
 
       if (!data.mensaje || !data.mensaje.trim()) return;
 
       const savedMessage = await prisma.chatMessage.create({
         data: {
-          username: username,
+          username: usernameActual,
           message: data.mensaje.trim(),
           color: userColor
         }
@@ -175,10 +187,9 @@ io.on("connection", async (socket) => {
     }
   });
 
-  // ❌ Desconexión (CORREGIDO: Actualiza contadores al salir)
+  // ❌ Desconexión (Actualiza contadores al salir)
   socket.on("disconnect", () => {
     onlineUsers.delete(socket.id);
-    
     io.emit("users_online", onlineUsers.size);
     io.emit("users_list", Array.from(onlineUsers.values()));
   });
